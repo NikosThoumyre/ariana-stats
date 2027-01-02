@@ -446,16 +446,38 @@ aligned_daily = [dict_daily.get(d, None) for d in calendrier_global] # 'None' va
 streams_daily_js = json.dumps(aligned_daily)
 
 
-# --- CALCUL DES MOIS ET ANNÉES (L'ALGORITHME DE SOUSTRACTION 12 MOIS) ---
+# --- 💡 CALCUL DES MOIS, ANNÉES & TOP 10 (AVEC SÉLECTEUR D'ANNÉE) ---
 first_date_overall = df_res_streams['Date_obj'].min()
 months_names = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
-html_periodic = "<div class='tracker-container'>"
-years_in_data = sorted(df_res_streams['Date_obj'].dt.year.unique())
+years_in_data = sorted(df_res_streams['Date_obj'].dt.year.unique(), reverse=True)
+max_year = years_in_data[0]
 
-for y in reversed(years_in_data):
-    html_periodic += f"<h3 style='color:#257059; text-align:center; font-size: 1.5em; margin-bottom: 20px;'>🗓️ Periodic Streams Tracker</h3>"
-    html_periodic += "<div style='display: flex; gap: 40px; justify-content: center; width: 100%; max-width: 900px; flex-wrap: wrap; margin-bottom: 30px;'>"
+# Création des options du menu déroulant
+select_options = "".join([f"<option value='{y}'>{y}</option>" for y in years_in_data])
+
+html_periodic = f"""
+<div class='tracker-container'>
+    <div style='position: relative; width: 100%; max-width: 900px; margin: 0 auto 30px auto; display: flex; align-items: center;'>
+        <div style='flex: 1;'></div>
+        <h3 style='color:#257059; text-align:center; font-size: 1.5em; margin: 0; flex: 2;'>🗓️ Periodic Streams Tracker</h3>
+        <div style='flex: 1; text-align: right;'>
+            <select id='yearSelector' class='invisible-select' onchange='changeDashboardYear(this.value)' title='Changer d année'>
+                {select_options}
+            </select>
+        </div>
+    </div>
+"""
+
+html_top10_container = "<div class='top10-global-container'>"
+
+for y in years_in_data:
+    display_style = "flex" if y == max_year else "none"
+    
+    # ----------------------------------------
+    # 1. LE CALENDRIER POUR L'ANNÉE y
+    # ----------------------------------------
+    html_periodic += f"<div id='tracker-year-{y}' class='year-tracker-block' style='display: {display_style}; gap: 40px; justify-content: center; width: 100%; max-width: 900px; flex-wrap: wrap; margin-bottom: 30px;'>"
     
     month_data = {}
     for m in range(1, 13):
@@ -485,123 +507,117 @@ for y in reversed(years_in_data):
                 gain = last_row['Total_int'] - first_row['Total_int'] + first_daily
                 is_partial = True 
             
-            # CORRECTION ICI : On enlève la condition qui forçait le No Data
             val = f"+{format_en(gain)}"
             
         month_data[m] = {'val': val, 'partial': is_partial}
 
     html_periodic += "<div style='display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 300px;'>"
     for m in range(1, 7):
-        val = month_data[m]['val']
         partial_str = " <span style='font-size: 0.7em; color:#888; font-weight:normal;'>(partial)</span>" if month_data[m]['partial'] else ""
-        html_periodic += f"""<div class="tracker-row"><div class="tracker-label">{months_names[m]}{partial_str}</div><div class="tracker-value">{val}</div></div>"""
+        html_periodic += f"<div class='tracker-row'><div class='tracker-label'>{months_names[m]}{partial_str}</div><div class='tracker-value'>{month_data[m]['val']}</div></div>"
     html_periodic += "</div>"
     
     html_periodic += "<div style='display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 300px;'>"
     for m in range(7, 13):
-        val = month_data[m]['val']
         partial_str = " <span style='font-size: 0.7em; color:#888; font-weight:normal;'>(partial)</span>" if month_data[m]['partial'] else ""
-        html_periodic += f"""<div class="tracker-row"><div class="tracker-label">{months_names[m]}{partial_str}</div><div class="tracker-value">{val}</div></div>"""
-    html_periodic += "</div></div>" 
+        html_periodic += f"<div class='tracker-row'><div class='tracker-label'>{months_names[m]}{partial_str}</div><div class='tracker-value'>{month_data[m]['val']}</div></div>"
+    html_periodic += "</div>"
     
     df_y = df_res_streams[df_res_streams['Date_obj'].dt.year == y]
-    first_row_y = df_y.iloc[0]
-    last_row_y = df_y.iloc[-1]
-    df_prev_y = df_res_streams[df_res_streams['Date_obj'].dt.year == y - 1]
-    
-    if not df_prev_y.empty:
-        last_day_prev_y = df_prev_y.iloc[-1]
-        gain_y = last_row_y['Total_int'] - last_day_prev_y['Total_int']
-        since_str = ""
-    else:
-        first_date_str = first_row_y['Date']
-        first_daily = dict_daily.get(first_date_str, 0)
-        gain_y = last_row_y['Total_int'] - first_row_y['Total_int'] + first_daily
-        since_str = f"<div class='total-since'>Year {y} (Since {first_date_str})</div>"
+    if not df_y.empty:
+        first_row_y = df_y.iloc[0]
+        last_row_y = df_y.iloc[-1]
+        df_prev_y = df_res_streams[df_res_streams['Date_obj'].dt.year == y - 1]
         
-    html_periodic += f"""
-    <div class="tracker-total-container">
-        <div style="display: flex; flex-direction: column; align-items: center;">
-            <div class="tracker-total-label">total</div>
-            <div style="font-weight: 900; font-size: 1.5em; margin-top: 5px; color: #222;">{y}</div>
+        if not df_prev_y.empty:
+            last_day_prev_y = df_prev_y.iloc[-1]
+            gain_y = last_row_y['Total_int'] - last_day_prev_y['Total_int']
+            since_str = ""
+        else:
+            first_date_str = first_row_y['Date']
+            first_daily = dict_daily.get(first_date_str, 0)
+            gain_y = last_row_y['Total_int'] - first_row_y['Total_int'] + first_daily
+            since_str = f"<div class='total-since'>Year {y} (Since {first_date_str})</div>"
+            
+        html_periodic += f"""
+        <div class="tracker-total-container" style="width: 100%;">
+            <div style="display: flex; flex-direction: column; align-items: center;">
+                <div class="tracker-total-label">total</div>
+                <div style="font-weight: 900; font-size: 1.5em; margin-top: 5px; color: #222;">{y}</div>
+            </div>
+            <div class="tracker-total-value">+{format_en(gain_y)}{since_str}</div>
         </div>
-        <div class="tracker-total-value">+{format_en(gain_y)}{since_str}</div>
-    </div>
-    """
-html_periodic += "</div>"
+        """
+    html_periodic += "</div>" # Fin du tracker de l'année y
 
-current_year = date_obj_jour.year
-current_month = date_obj_jour.month
-current_month_name = months_names[current_month]
+    # ----------------------------------------
+    # 2. LES TOP 10 POUR L'ANNÉE y
+    # ----------------------------------------
+    df_year_songs = df[df['Date_obj'].dt.year == y]
+    html_top10_container += f"<div id='top10-year-{y}' class='year-top10-block' style='display: {display_style}; gap: 20px; justify-content: center; flex-wrap: wrap; width: 100%; margin: 0 auto;'>"
+    
+    if not df_year_songs.empty:
+        # TOP DE L'ANNÉE
+        df_prev_year_songs = df[df['Date_obj'].dt.year == y - 1]
+        dict_prev_year = {}
+        if not df_prev_year_songs.empty:
+            last_day_prev_y = df_prev_year_songs['Date'].max()
+            df_last_prev_y = df_prev_year_songs[df_prev_year_songs['Date'] == last_day_prev_y]
+            dict_prev_year = dict(zip(df_last_prev_y['Unique_ID'], df_last_prev_y['Streams_num']))
 
-# TOP 10 DE L'ANNÉE (Comparaison avec la fin de l'année précédente)
-df_year_songs = df[df['Date_obj'].dt.year == current_year]
-top10_y_html = ""
-if not df_year_songs.empty:
-    df_prev_year_songs = df[df['Date_obj'].dt.year == current_year - 1]
-    dict_prev_year = {}
-    if not df_prev_year_songs.empty:
-        last_day_prev_y = df_prev_year_songs['Date'].max()
-        df_last_prev_y = df_prev_year_songs[df_prev_year_songs['Date'] == last_day_prev_y]
-        dict_prev_year = dict(zip(df_last_prev_y['Unique_ID'], df_last_prev_y['Streams_num']))
-
-    gains_y = []
-    for uid, grp in df_year_songs.groupby('Unique_ID'):
-        grp = grp.sort_values('Date_obj')
-        total_actuel = grp['Streams_num'].iloc[-1]
-        titre = grp['Song Title'].iloc[0]
-        
-        if uid in dict_prev_year:
-            gain = total_actuel - dict_prev_year[uid]
-        else:
-            gain = total_actuel - grp['Streams_num'].iloc[0] + grp['Daily_num'].iloc[0]
+        gains_y = []
+        for uid, grp in df_year_songs.groupby('Unique_ID'):
+            grp = grp.sort_values('Date_obj')
+            total_actuel = grp['Streams_num'].iloc[-1]
+            if uid in dict_prev_year:
+                gain = total_actuel - dict_prev_year[uid]
+            else:
+                gain = total_actuel - grp['Streams_num'].iloc[0] + grp['Daily_num'].iloc[0]
+            gains_y.append({'uid': uid, 'titre': grp['Song Title'].iloc[0], 'gain': gain})
             
-        gains_y.append({'uid': uid, 'titre': titre, 'gain': gain})
-        
-    df_top_y = pd.DataFrame(gains_y).sort_values('gain', ascending=False).head(10)
-    top10_y_html += f"<div class='top10-card'><h3 class='top10-title'>🏆 Top 10 - Year {current_year}</h3>"
-    for idx, row in enumerate(df_top_y.to_dict('records')):
-        titre_lien = rendre_cliquable(row, 'titre', 'uid')
-        top10_y_html += f"<div class='top10-item'><span class='top10-rank'>{idx+1}.</span><span class='top10-song'>{titre_lien}</span><span class='top10-streams'>+{format_en(row['gain'])}</span></div>"
-    top10_y_html += "</div>"
+        df_top_y = pd.DataFrame(gains_y).sort_values('gain', ascending=False).head(10)
+        top10_y_html = f"<div class='top10-card'><h3 class='top10-title'>🏆 Top 10 - Year {y}</h3>"
+        for idx, row in enumerate(df_top_y.to_dict('records')):
+            titre_lien = rendre_cliquable(row, 'titre', 'uid')
+            top10_y_html += f"<div class='top10-item'><span class='top10-rank'>{idx+1}.</span><span class='top10-song'>{titre_lien}</span><span class='top10-streams'>+{format_en(row['gain'])}</span></div>"
+        top10_y_html += "</div>"
 
-# TOP 10 DU MOIS (Comparaison avec la fin du mois précédent)
-df_month_songs = df[(df['Date_obj'].dt.year == current_year) & (df['Date_obj'].dt.month == current_month)]
-top10_m_html = ""
-if not df_month_songs.empty:
-    if current_month == 1:
-        prev_m_year, prev_m_month = current_year - 1, 12
-    else:
-        prev_m_year, prev_m_month = current_year, current_month - 1
+        # TOP DU DERNIER MOIS DISPONIBLE DANS L'ANNÉE y
+        last_month = df_year_songs['Date_obj'].dt.month.max()
+        month_name = months_names[last_month]
+        df_month_songs = df_year_songs[df_year_songs['Date_obj'].dt.month == last_month]
         
-    df_prev_month_songs = df[(df['Date_obj'].dt.year == prev_m_year) & (df['Date_obj'].dt.month == prev_m_month)]
-    dict_prev_month = {}
-    if not df_prev_month_songs.empty:
-        last_day_prev = df_prev_month_songs['Date'].max()
-        df_last_prev = df_prev_month_songs[df_prev_month_songs['Date'] == last_day_prev]
-        dict_prev_month = dict(zip(df_last_prev['Unique_ID'], df_last_prev['Streams_num']))
+        prev_m_year, prev_m_month = (y - 1, 12) if last_month == 1 else (y, last_month - 1)
+        df_prev_month = df[(df['Date_obj'].dt.year == prev_m_year) & (df['Date_obj'].dt.month == prev_m_month)]
+        dict_prev_month = {}
+        if not df_prev_month.empty:
+            last_day_prev = df_prev_month['Date'].max()
+            df_last_prev = df_prev_month[df_prev_month['Date'] == last_day_prev]
+            dict_prev_month = dict(zip(df_last_prev['Unique_ID'], df_last_prev['Streams_num']))
 
-    gains_m = []
-    for uid, grp in df_month_songs.groupby('Unique_ID'):
-        grp = grp.sort_values('Date_obj')
-        total_actuel = grp['Streams_num'].iloc[-1]
-        titre = grp['Song Title'].iloc[0]
-        
-        if uid in dict_prev_month:
-            gain = total_actuel - dict_prev_month[uid]
-        else:
-            gain = total_actuel - grp['Streams_num'].iloc[0] + grp['Daily_num'].iloc[0]
+        gains_m = []
+        for uid, grp in df_month_songs.groupby('Unique_ID'):
+            grp = grp.sort_values('Date_obj')
+            total_actuel = grp['Streams_num'].iloc[-1]
+            if uid in dict_prev_month:
+                gain = total_actuel - dict_prev_month[uid]
+            else:
+                gain = total_actuel - grp['Streams_num'].iloc[0] + grp['Daily_num'].iloc[0]
+            gains_m.append({'uid': uid, 'titre': grp['Song Title'].iloc[0], 'gain': gain})
             
-        gains_m.append({'uid': uid, 'titre': titre, 'gain': gain})
+        df_top_m = pd.DataFrame(gains_m).sort_values('gain', ascending=False).head(10)
+        top10_m_html = f"<div class='top10-card'><h3 class='top10-title'>📅 Top 10 - {month_name} {y}</h3>"
+        for idx, row in enumerate(df_top_m.to_dict('records')):
+            titre_lien = rendre_cliquable(row, 'titre', 'uid')
+            top10_m_html += f"<div class='top10-item'><span class='top10-rank'>{idx+1}.</span><span class='top10-song'>{titre_lien}</span><span class='top10-streams'>+{format_en(row['gain'])}</span></div>"
+        top10_m_html += "</div>"
         
-    df_top_m = pd.DataFrame(gains_m).sort_values('gain', ascending=False).head(10)
-    top10_m_html += f"<div class='top10-card'><h3 class='top10-title'>📅 Top 10 - {current_month_name} {current_year}</h3>"
-    for idx, row in enumerate(df_top_m.to_dict('records')):
-        titre_lien = rendre_cliquable(row, 'titre', 'uid')
-        top10_m_html += f"<div class='top10-item'><span class='top10-rank'>{idx+1}.</span><span class='top10-song'>{titre_lien}</span><span class='top10-streams'>+{format_en(row['gain'])}</span></div>"
-    top10_m_html += "</div>"
+        html_top10_container += top10_m_html + top10_y_html
 
-html_top10_container = f"<div class='top10-container'>{top10_m_html}{top10_y_html}</div>"
+    html_top10_container += "</div>" # fin du bloc year
+
+html_periodic += "</div>" # Fin globale
+html_top10_container += "</div>"
 
 top_10 = df_jour.sort_values('Daily_num', ascending=False).head(10)
 others_daily = int(df_jour.sort_values('Daily_num', ascending=False).iloc[10:]['Daily_num'].sum())
@@ -1417,6 +1433,9 @@ html_content = f"""
         .badge-global {{ background: #e2e3e5; color: #383d41; border: 1px solid #d6d8db; }}
         .badge-listeners {{ background: #e3f2fd; color: #1565c0; border: 1px solid #b6d4fe; }}
         .badge-overtake {{ background: #fde8e8; color: #c62828; border: 1px solid #f5c6cb; }}
+        /* 💡 NOUVEAU : Le bouton select invisible */
+        .invisible-select {{ appearance: none; -webkit-appearance: none; -moz-appearance: none; border: none; background: transparent; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size: 1em; font-weight: 900; color: #888; cursor: pointer; padding: 0 5px; outline: none; text-align: right; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 4px; transition: color 0.2s; }}
+        .invisible-select:hover {{ color: #257059; }}
     </style>
 </head>
 <body>
@@ -1472,7 +1491,7 @@ html_content = f"""
 
                 <div id="Artist-Periodic" class="subtab-artist-content" style="display:none;">
                     {html_periodic}
-                    <hr style="border: 1px solid #eaeaea; margin: 40px 0;">
+                    <hr style="border: 1px solid #eaeaea; margin: 10px 0 40px 0;">
                     <h2 style="color: #257059; text-align: center; margin-bottom: 30px;">🔥 Top Gaining Songs</h2>
                     {html_top10_container}
                 </div>
@@ -1873,6 +1892,20 @@ html_content = f"""
         type: 'line', data: {{ labels: {list_dates_js}, datasets:[{{ label: "Monthly Listeners", data: {list_vals_js}, borderColor: '#8e44ad', backgroundColor: 'rgba(142, 68, 173, 0.2)', borderWidth: 3, fill: true, tension: 0.3, spanGaps: true }}] }},
         options: {{ responsive: true, maintainAspectRatio: false }}
     }});
+    // 💡 SCRIPT POUR LE SÉLECTEUR D'ANNÉE INVISIBLE
+    // 💡 SCRIPT POUR LE SÉLECTEUR D'ANNÉE INVISIBLE
+    function changeDashboardYear(year) {{
+        // On cache toutes les années
+        document.querySelectorAll('.year-tracker-block').forEach(el => el.style.display = 'none');
+        document.querySelectorAll('.year-top10-block').forEach(el => el.style.display = 'none');
+        
+        // On affiche uniquement l'année sélectionnée
+        let tBlock = document.getElementById('tracker-year-' + year);
+        if(tBlock) tBlock.style.display = 'flex';
+        
+        let topBlock = document.getElementById('top10-year-' + year);
+        if(topBlock) topBlock.style.display = 'flex';
+    }}
     </script>
 </body>
 </html>
